@@ -6,7 +6,7 @@ agent worker's reports.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, HttpUrl
 
@@ -49,3 +49,11 @@ class Run(NewRun):
     created_at: datetime  # when it was asked for
     started_at: datetime | None = None  # when the first persona began; None while queued
     finished_at: datetime | None = None  # None until it is done or has failed
+
+
+class RunWithVisits(Run):
+    """Step 6.4: a run with what its personas found, for GET /api/v1/runs/{id}."""
+
+    # One per persona, in the same order: the agent worker's report.json as it wrote it, or None
+    # while that visit has not finished, or if it failed. The dashboard reads the reports' fields.
+    visits: list[dict[str, Any] | None]

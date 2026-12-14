@@ -62,4 +62,16 @@ def list_runs(project_id: str | None = None, status: str | None = None) -> list[
     query = "SELECT * FROM runs" + (f" WHERE {where}" if where else "") + " ORDER BY created_at DESC"
     with closing(connect()) as db:
         rows = db.execute(query, wanted).fetchall()
-    return [Run.model_validate({**dict(row), "personas": json.loads(row["personas"])}) for row in rows]
+    return [to_run(row) for row in rows]
+
+
+def get_run(run_id: str) -> Run | None:
+    """One run (step 6.4), or None if no run has that id."""
+    with closing(connect()) as db:
+        row = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+    return to_run(row) if row else None
+
+
+def to_run(row: sqlite3.Row) -> Run:
+    """A stored row as a Run again (the personas were kept as JSON text)."""
+    return Run.model_validate({**dict(row), "personas": json.loads(row["personas"])})

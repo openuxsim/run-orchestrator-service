@@ -4,8 +4,10 @@ One model runs on this computer, so runs and their personas go one after another
 background does it, so the API keeps answering while a run is going. Each persona's visit gets a
 folder of its own, data/runs/<run id>/<n>/: the persona, the worker's report and screenshots, and
 worker.log, which holds everything the worker printed (to see why a visit failed).
+Step 6.4: read_visits() reads those reports back for the API.
 """
 
+import json
 import logging
 import os
 import subprocess
@@ -22,6 +24,7 @@ from store import list_runs, save_run
 WORKER_DIR = Path(os.environ.get("WORKER_DIR", Path(__file__).parent.parent / "agent-worker-service"))
 WORKER_PYTHON = WORKER_DIR / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 RUNS_DIR = Path(__file__).parent / "data" / "runs"
+REPORT_NAME = "report.json"  # what the worker calls its report (REPORT_NAME in its review.py)
 EXPLORE_GOAL = "Look around the website and see what it offers"  # for a run without a goal (the dashboard's words)
 VISIT_TIMEOUT = 20 * 60  # seconds; a visit that takes longer is stopped and counts as failed
 POLL_SECONDS = 2  # how long to wait before looking again when no run is queued
@@ -29,10 +32,15 @@ POLL_SECONDS = 2  # how long to wait before looking again when no run is queued
 log = logging.getLogger("uvicorn.error")  # uvicorn's own logger, so these lines show with its others
 
 
+def visit_folder(run_id: str, number: int) -> Path:
+    """Where the visit of a run's persona number `number` (counting from 1) keeps its files."""
+    return RUNS_DIR / run_id / str(number)
+
+
 def visit(run: Run, number: int, persona: Persona) -> bool:
     """One persona's visit: start the worker and wait for it. True if it finished, whether or not
     the persona reached the goal; False if it crashed, could not start or took too long."""
-    folder = RUNS_DIR / run.id / str(number)
+    folder = visit_folder(run.id, number)
     folder.mkdir(parents=True, exist_ok=True)
     persona_file = folder / "persona.json"
     persona_file.write_text(persona.model_dump_json(indent=2), encoding="utf-8")
@@ -88,3 +96,16 @@ def start_runner() -> None:
         save_run(run)
         log.warning("Run %s was cut off when the server stopped; marked failed", run.id)
     Thread(target=run_queued, name="runner", daemon=True).start()
+
+
+def read_visits(run: Run) -> list[dict | None]:
+    """What each persona found, in the run's order: the report the worker wrote, or None while that
+    visit has not finished, or if it failed before writing one."""
+    visits = []
+    for number in range(1, len(run.personas) + 1):
+        report = visit_folder(run.id, number) / REPORT_NAME
+        try:
+            visits.append(json.loads(report.read_text(encoding="utf-8")))
+        except (FileNotFoundError, json.JSONDecodeError):  # not written yet, or caught halfway through writing
+            visits.append(None)
+    return visits
