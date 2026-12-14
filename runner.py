@@ -5,11 +5,14 @@ background does it, so the API keeps answering while a run is going. Each person
 folder of its own, data/runs/<run id>/<n>/: the persona, the worker's report and screenshots, and
 worker.log, which holds everything the worker printed (to see why a visit failed).
 Step 6.4: read_visits() reads those reports back for the API.
+Step 6.5: when a run ends, its overall score is worked out from them; delete_visits() removes them.
 """
 
 import json
 import logging
+import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -83,6 +86,7 @@ def run_queued() -> None:
             log.info("Run %s: visit %d of %d, %s", run.id, number, len(run.personas), persona.name)
             finished += visit(run, number, persona)
         run.status, run.finished_at = ("done" if finished else "failed"), datetime.now(UTC)
+        run.overall = overall_score(run)
         save_run(run)
         log.info("Run %s: %s, %d of %d visits finished", run.id, run.status, finished, len(run.personas))
 
@@ -109,3 +113,17 @@ def read_visits(run: Run) -> list[dict | None]:
         except (FileNotFoundError, json.JSONDecodeError):  # not written yet, or caught halfway through writing
             visits.append(None)
     return visits
+
+
+def overall_score(run: Run) -> float | None:
+    """The personas' average overall score, to one decimal place, or None if no visit has a review.
+    Rounded half up, as the dashboard rounds (Python's round() would make 7.25 into 7.2, not 7.3)."""
+    scores = [visit["review"]["overall"] for visit in read_visits(run) if visit and visit.get("review")]
+    if not scores:
+        return None
+    return math.floor(sum(scores) / len(scores) * 10 + 0.5) / 10
+
+
+def delete_visits(run_id: str) -> None:
+    """Remove the folders of a run's visits, with their reports and screenshots."""
+    shutil.rmtree(RUNS_DIR / run_id, ignore_errors=True)

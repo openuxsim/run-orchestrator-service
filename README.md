@@ -35,6 +35,15 @@ to see and try the API.
 - `GET /api/v1/runs`: every run, newest first. Add `?project_id=...` for one project's.
 - `GET /api/v1/runs/{id}`: one run with `visits`, one per persona in the same order: the agent worker's
   report for that visit, or `null` while it has not finished, or if it failed. `404` if no run has that id.
+- `PATCH /api/v1/runs/{id}`: send `{"report_saved": true}` to keep a finished run's report (`false` to stop
+  keeping it). `409` while the run is queued or running.
+- `DELETE /api/v1/runs/{id}`: delete a run with its reports and screenshots. `409` while it is running, as
+  stopping a run is not built yet.
+
+A run also has `overall`, the personas' average overall score out of 10 (worked out when it ends; `null`
+before that, or if no persona reviewed the visit), and `report_saved`.
+
+A database made before `overall` and `report_saved` were added lacks their columns: delete `data/runs.db`.
 
 ## License
 

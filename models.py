@@ -49,6 +49,16 @@ class Run(NewRun):
     created_at: datetime  # when it was asked for
     started_at: datetime | None = None  # when the first persona began; None while queued
     finished_at: datetime | None = None  # None until it is done or has failed
+    # Step 6.5, for the dashboard's lists: the personas' average overall score out of 10, worked out
+    # when the run ends (None before, or if no persona reviewed the visit), and whether you kept its report.
+    overall: float | None = None
+    report_saved: bool = False
+
+
+class RunChange(BaseModel):
+    """Step 6.5: what PATCH /api/v1/runs/{id} can change: for now only whether the report is kept."""
+
+    report_saved: bool
 
 
 class RunWithVisits(Run):

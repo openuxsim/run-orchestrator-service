@@ -2,6 +2,7 @@
 runs here and asks how they stand.
 Step 6.3: when the server starts, so does runner.py, which runs the queued runs one at a time.
 Step 6.4: one run can be asked for with what its personas found.
+Step 6.5: a finished run's report can be kept (saved), and a run deleted.
 
 Run it:  .venv/Scripts/uvicorn main:app --port 8000
          (--reload restarts it when the code changes, which would cut off a run in progress)
@@ -14,9 +15,9 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
 
-from models import NewRun, Run, RunWithVisits
-from runner import read_visits, start_runner
-from store import get_run, list_runs, save_run
+from models import NewRun, Run, RunChange, RunWithVisits
+from runner import delete_visits, read_visits, start_runner
+from store import delete_run, get_run, list_runs, save_run
 
 
 @asynccontextmanager
@@ -44,10 +45,39 @@ def get_runs(project_id: str | None = None) -> list[Run]:
     return list_runs(project_id)
 
 
-@app.get("/api/v1/runs/{run_id}")
-def get_run_with_visits(run_id: str) -> RunWithVisits:
-    """One run and each persona's report so far (404 if no run has that id)."""
+def find_run(run_id: str) -> Run:
+    """The run with this id, or a 404 answer if there is none."""
     run = get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f'No run has the id "{run_id}"')
+    return run
+
+
+@app.get("/api/v1/runs/{run_id}")
+def get_run_with_visits(run_id: str) -> RunWithVisits:
+    """One run and each persona's report so far."""
+    run = find_run(run_id)
     return RunWithVisits(**run.model_dump(), visits=read_visits(run))
+
+
+@app.patch("/api/v1/runs/{run_id}")
+def change_run(run_id: str, change: RunChange) -> Run:
+    """Keep a finished run's report, or stop keeping it. 409 Conflict while the run is still queued or
+    running, because the runner saves the run again when it ends, which would undo the change."""
+    run = find_run(run_id)
+    if run.status in ("queued", "running"):
+        raise HTTPException(status_code=409, detail="Only a finished run's report can be saved")
+    run.report_saved = change.report_saved
+    save_run(run)
+    return run
+
+
+@app.delete("/api/v1/runs/{run_id}", status_code=204)
+def remove_run(run_id: str) -> None:
+    """Delete a run with its reports and screenshots. 409 Conflict while it is running: stopping a
+    run is not built yet. 204 No Content: done, and nothing to send back."""
+    run = find_run(run_id)
+    if run.status == "running":
+        raise HTTPException(status_code=409, detail="This run is going on now and cannot be stopped yet")
+    delete_run(run_id)
+    delete_visits(run_id)

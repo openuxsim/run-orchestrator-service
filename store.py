@@ -15,7 +15,9 @@ from models import Run
 DB_FILE = Path(__file__).parent / "data" / "runs.db"
 
 # One row per run. The personas are kept as JSON text, since they are only ever read with their run.
-# Times are ISO text in UTC ("2026-12-14T14:05:03Z"), which sorts in time order.
+# Times are ISO text in UTC ("2026-12-14T14:05:03Z"), which sorts in time order. SQLite has no true
+# or false, so report_saved is 0 or 1. (A database made before step 6.5 lacks the last two columns:
+# delete data/runs.db to start again.)
 SCHEMA = """CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL,
@@ -26,7 +28,9 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS runs (
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     started_at TEXT,
-    finished_at TEXT
+    finished_at TEXT,
+    overall REAL,
+    report_saved INTEGER NOT NULL DEFAULT 0
 )"""
 
 
@@ -47,8 +51,8 @@ def save_run(run: Run) -> None:
     with closing(connect()) as db, db:
         db.execute(
             "INSERT OR REPLACE INTO runs (id, project_id, url, goal, audience, personas, status, created_at,"
-            " started_at, finished_at) VALUES (:id, :project_id, :url, :goal, :audience, :personas, :status,"
-            " :created_at, :started_at, :finished_at)",
+            " started_at, finished_at, overall, report_saved) VALUES (:id, :project_id, :url, :goal, :audience,"
+            " :personas, :status, :created_at, :started_at, :finished_at, :overall, :report_saved)",
             row,
         )
 
@@ -70,6 +74,12 @@ def get_run(run_id: str) -> Run | None:
     with closing(connect()) as db:
         row = db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
     return to_run(row) if row else None
+
+
+def delete_run(run_id: str) -> None:
+    """Step 6.5: forget a run."""
+    with closing(connect()) as db, db:
+        db.execute("DELETE FROM runs WHERE id = ?", (run_id,))
 
 
 def to_run(row: sqlite3.Row) -> Run:
