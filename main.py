@@ -1,20 +1,31 @@
 """Step 6.2: the run orchestrator's API (task.md's run-orchestrator-service). The dashboard starts
-runs here and asks how they stand. Step 6.3 makes it run them, by starting the agent worker for each
-persona in turn.
+runs here and asks how they stand.
+Step 6.3: when the server starts, so does runner.py, which runs the queued runs one at a time.
 
-Run it:  .venv/Scripts/uvicorn main:app --port 8000 --reload
+Run it:  .venv/Scripts/uvicorn main:app --port 8000
+         (--reload restarts it when the code changes, which would cut off a run in progress)
 Try it:  http://127.0.0.1:8000/docs (FastAPI writes these pages from the code)
 """
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
 from models import NewRun, Run
+from runner import start_runner
 from store import list_runs, save_run
 
-app = FastAPI(title="OpenUXSim run orchestrator")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """What happens when the server starts (before the yield) and stops (after it)."""
+    start_runner()
+    yield
+
+
+app = FastAPI(title="OpenUXSim run orchestrator", lifespan=lifespan)
 
 
 @app.post("/api/v1/runs", status_code=202)

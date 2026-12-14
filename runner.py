@@ -1,0 +1,90 @@
+"""Step 6.3: the queued runs are run, one at a time, by starting the agent worker for each persona.
+
+One model runs on this computer, so runs and their personas go one after another. A thread in the
+background does it, so the API keeps answering while a run is going. Each persona's visit gets a
+folder of its own, data/runs/<run id>/<n>/: the persona, the worker's report and screenshots, and
+worker.log, which holds everything the worker printed (to see why a visit failed).
+"""
+
+import logging
+import os
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Thread
+
+from models import Persona, Run
+from store import list_runs, save_run
+
+# The agent worker sits next to this service in the same folder, unless WORKER_DIR says where it is.
+WORKER_DIR = Path(os.environ.get("WORKER_DIR", Path(__file__).parent.parent / "agent-worker-service"))
+WORKER_PYTHON = WORKER_DIR / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+RUNS_DIR = Path(__file__).parent / "data" / "runs"
+EXPLORE_GOAL = "Look around the website and see what it offers"  # for a run without a goal (the dashboard's words)
+VISIT_TIMEOUT = 20 * 60  # seconds; a visit that takes longer is stopped and counts as failed
+POLL_SECONDS = 2  # how long to wait before looking again when no run is queued
+
+log = logging.getLogger("uvicorn.error")  # uvicorn's own logger, so these lines show with its others
+
+
+def visit(run: Run, number: int, persona: Persona) -> bool:
+    """One persona's visit: start the worker and wait for it. True if it finished, whether or not
+    the persona reached the goal; False if it crashed, could not start or took too long."""
+    folder = RUNS_DIR / run.id / str(number)
+    folder.mkdir(parents=True, exist_ok=True)
+    persona_file = folder / "persona.json"
+    persona_file.write_text(persona.model_dump_json(indent=2), encoding="utf-8")
+    command = [
+        str(WORKER_PYTHON), "agent.py", str(run.url), run.goal or EXPLORE_GOAL,
+        "--persona-file", str(persona_file), "--out", str(folder),
+    ]
+    # UTF-8 mode: on Windows, printing into a file would otherwise use cp1252 and fail on an emoji.
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    try:
+        with open(folder / "worker.log", "w", encoding="utf-8") as worker_log:
+            ended = subprocess.run(
+                command, cwd=WORKER_DIR, env=env, stdout=worker_log, stderr=subprocess.STDOUT, timeout=VISIT_TIMEOUT
+            )
+    except subprocess.TimeoutExpired:  # subprocess.run has already stopped the worker
+        log.warning("Run %s: %s's visit took over %d seconds and was stopped", run.id, persona.name, VISIT_TIMEOUT)
+        return False
+    except OSError as error:  # e.g. no worker at WORKER_DIR
+        log.error("Run %s: could not start the worker: %s", run.id, error)
+        return False
+    if ended.returncode != 0:
+        log.warning("Run %s: %s's visit failed (exit code %d), see %s", run.id, persona.name, ended.returncode,
+                    folder / "worker.log")
+    return ended.returncode == 0
+
+
+def run_queued() -> None:
+    """Forever: take the run that has waited longest and run each persona's visit, keeping its status
+    up to date. It is done if at least one visit finished, and failed if none did."""
+    while True:
+        queued = list_runs(status="queued")
+        if not queued:
+            time.sleep(POLL_SECONDS)
+            continue
+        run = queued[-1]  # the list is newest first
+        run.status, run.started_at = "running", datetime.now(UTC)
+        save_run(run)
+        finished = 0
+        for number, persona in enumerate(run.personas, start=1):
+            log.info("Run %s: visit %d of %d, %s", run.id, number, len(run.personas), persona.name)
+            finished += visit(run, number, persona)
+        run.status, run.finished_at = ("done" if finished else "failed"), datetime.now(UTC)
+        save_run(run)
+        log.info("Run %s: %s, %d of %d visits finished", run.id, run.status, finished, len(run.personas))
+
+
+def start_runner() -> None:
+    """Called once when the server starts. A run still "running" was cut off when the server last
+    stopped, and its worker cannot be picked up again, so it is marked failed. Then the queue is
+    worked through in a background thread (a daemon thread, which ends when the server does)."""
+    for run in list_runs(status="running"):
+        run.status, run.finished_at = "failed", datetime.now(UTC)
+        save_run(run)
+        log.warning("Run %s was cut off when the server stopped; marked failed", run.id)
+    Thread(target=run_queued, name="runner", daemon=True).start()

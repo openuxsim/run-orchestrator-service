@@ -53,9 +53,13 @@ def save_run(run: Run) -> None:
         )
 
 
-def list_runs(project_id: str | None = None) -> list[Run]:
-    """The runs, newest first; with `project_id`, only that project's."""
-    query = "SELECT * FROM runs" + (" WHERE project_id = ?" if project_id else "") + " ORDER BY created_at DESC"
+def list_runs(project_id: str | None = None, status: str | None = None) -> list[Run]:
+    """The runs, newest first; with `project_id`, only that project's; with `status`, only those
+    with that status (step 6.3 finds the queued runs this way)."""
+    wanted = {name: value for name, value in {"project_id": project_id, "status": status}.items() if value}
+    # The column names come from this code, never from a request; the values go in as parameters.
+    where = " AND ".join(f"{name} = :{name}" for name in wanted)
+    query = "SELECT * FROM runs" + (f" WHERE {where}" if where else "") + " ORDER BY created_at DESC"
     with closing(connect()) as db:
-        rows = db.execute(query, (project_id,) if project_id else ()).fetchall()
+        rows = db.execute(query, wanted).fetchall()
     return [Run.model_validate({**dict(row), "personas": json.loads(row["personas"])}) for row in rows]
