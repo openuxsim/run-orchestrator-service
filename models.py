@@ -1,0 +1,51 @@
+"""Step 6.2: what a run is, as the API takes it in and sends it back.
+
+FastAPI checks every request against these models and answers 422 with what is wrong, so the rest
+of the service only ever sees valid runs. Field names are snake_case, like task.md's API and the
+agent worker's reports.
+"""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, HttpUrl
+
+MAX_PERSONAS = 8  # they visit one after another on this computer, so runs stay short (the dashboard has the same limit)
+
+
+class Persona(BaseModel):
+    """Someone to visit the site. The same fields as the agent worker's personas.py, which checks
+    them again when it runs, so a persona made in the dashboard is passed on as it is."""
+
+    name: str = Field(min_length=1)
+    age: int = Field(ge=13, le=100)
+    background: str
+    tech_comfort: Literal["low", "medium", "high"]
+    patience: Literal["low", "medium", "high"]
+    habits: str
+    device: Literal["fast", "average", "slow"]  # how quick their computer is
+    connection: Literal["fast", "average", "slow"]  # how quick their internet is
+    theme: Literal["light", "dark", "any"]
+    motion: Literal["minimal", "moderate", "rich"]
+    visual_taste: str
+
+
+class NewRun(BaseModel):
+    """What the dashboard sends to start a run."""
+
+    project_id: str = Field(min_length=1)  # the dashboard's project (projects are kept there for now)
+    url: HttpUrl  # where the personas start
+    goal: str | None = None  # what they try to do; None: look around the whole site
+    audience: str = Field(min_length=1)  # who the personas were made to be
+    personas: list[Persona] = Field(min_length=1, max_length=MAX_PERSONAS)
+
+
+class Run(NewRun):
+    """A run as it is kept and sent back: what was asked for, and how it stands."""
+
+    id: str
+    # queued: waiting its turn, as one model runs at a time on this computer; then running, done or failed.
+    status: Literal["queued", "running", "done", "failed"]
+    created_at: datetime  # when it was asked for
+    started_at: datetime | None = None  # when the first persona began; None while queued
+    finished_at: datetime | None = None  # None until it is done or has failed
