@@ -28,9 +28,11 @@ WORKER_DIR = Path(os.environ.get("WORKER_DIR", Path(__file__).parent.parent / "a
 WORKER_PYTHON = WORKER_DIR / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 RUNS_DIR = Path(__file__).parent / "data" / "runs"
 REPORT_NAME = "report.json"  # what the worker calls its report (REPORT_NAME in its review.py)
+SUMMARY_NAME = "summary.txt"  # the one-paragraph summary of a finished run (step 6.7)
 EXPLORE_GOAL = "Look around the website and see what it offers"  # for a run without a goal (the dashboard's words)
 VISIT_TIMEOUT = 20 * 60  # seconds; a visit that takes longer is stopped and counts as failed
 PERSONAS_TIMEOUT = 5 * 60  # seconds; making a few personas should be quicker than this
+SUMMARY_TIMEOUT = 2 * 60  # seconds; writing one paragraph about the run should be quicker than this
 POLL_SECONDS = 2  # how long to wait before looking again when no run is queued
 
 log = logging.getLogger("uvicorn.error")  # uvicorn's own logger, so these lines show with its others
@@ -114,6 +116,8 @@ def run_queued() -> None:
         for number, persona in enumerate(run.personas, start=1):
             log.info("Run %s: visit %d of %d, %s", run.id, number, len(run.personas), persona.name)
             finished += visit(run, number, persona)
+        if finished:
+            write_summary(run)  # still running while it is written, so the dashboard waits for it
         run.status, run.finished_at = ("done" if finished else "failed"), datetime.now(UTC)
         run.overall = overall_score(run)
         save_run(run)
@@ -156,3 +160,47 @@ def overall_score(run: Run) -> float | None:
 def delete_visits(run_id: str) -> None:
     """Remove the folders of a run's visits, with their reports and screenshots."""
     shutil.rmtree(RUNS_DIR / run_id, ignore_errors=True)
+
+
+def read_summary(run: Run) -> str | None:
+    """Step 6.7: the one-paragraph summary of the run, or None if it was not written (the run has not
+    finished, no visit finished, or the worker could not write it)."""
+    try:
+        return (RUNS_DIR / run.id / SUMMARY_NAME).read_text(encoding="utf-8").strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def write_summary(run: Run) -> None:
+    """Step 6.7: ask the agent worker to write the run's summary from the reports of its finished
+    visits, and keep it as summary.txt in the run's folder. The run itself is done either way: if the
+    worker cannot write the summary (no model, say), the reason is logged and the reports stand on
+    their own."""
+    visits = [visit for visit in read_visits(run) if visit]
+    if not visits:
+        return
+    command = [str(WORKER_PYTHON), "summary.py"]
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    try:
+        ended = subprocess.run(
+            command, cwd=WORKER_DIR, env=env, input=json.dumps(visits), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=SUMMARY_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        log.warning("Run %s: the summary took over %d seconds and was skipped", run.id, SUMMARY_TIMEOUT)
+        return
+    except OSError as error:
+        log.error("Run %s: could not start the worker for the summary: %s", run.id, error)
+        return
+    if ended.returncode != 0:
+        output = (ended.stderr.strip() or ended.stdout.strip()).splitlines()
+        reason = output[-1] if output else "no details"
+        log.warning("Run %s: the worker could not write the summary: %s", run.id, reason)
+        return
+    summary = ended.stdout.strip()
+    if not summary:
+        log.warning("Run %s: the worker wrote an empty summary", run.id)
+        return
+    folder = RUNS_DIR / run.id
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / SUMMARY_NAME).write_text(summary, encoding="utf-8")

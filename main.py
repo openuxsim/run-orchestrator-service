@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI, HTTPException
 
 from models import NewRun, Persona, PersonaRequest, Run, RunChange, RunWithVisits
-from runner import delete_visits, make_personas, read_visits, start_runner
+from runner import delete_visits, make_personas, read_summary, read_visits, start_runner
 from store import delete_run, get_run, list_runs, save_run
 
 
@@ -65,9 +65,9 @@ def find_run(run_id: str) -> Run:
 
 @app.get("/api/v1/runs/{run_id}")
 def get_run_with_visits(run_id: str) -> RunWithVisits:
-    """One run and each persona's report so far."""
+    """One run, a paragraph about the whole run, and each persona's report so far."""
     run = find_run(run_id)
-    return RunWithVisits(**run.model_dump(), visits=read_visits(run))
+    return RunWithVisits(**run.model_dump(), visits=read_visits(run), summary=read_summary(run))
 
 
 @app.patch("/api/v1/runs/{run_id}")

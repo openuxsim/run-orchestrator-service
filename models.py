@@ -74,3 +74,6 @@ class RunWithVisits(Run):
     # One per persona, in the same order: the agent worker's report.json as it wrote it, or None
     # while that visit has not finished, or if it failed. The dashboard reads the reports' fields.
     visits: list[dict[str, Any] | None]
+    # Step 6.7: one paragraph about the whole run, written by the agent worker when the run ends.
+    # None while it runs, or if no visit finished or the summary could not be written.
+    summary: str | None = None
