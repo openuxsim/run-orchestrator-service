@@ -55,6 +55,13 @@ class Run(NewRun):
     report_saved: bool = False
 
 
+class PersonaRequest(BaseModel):
+    """Step 6.6: what the dashboard sends to make personas for a run."""
+
+    audience: str = Field(min_length=1)  # who the personas are made to be
+    count: int = Field(ge=1, le=MAX_PERSONAS)
+
+
 class RunChange(BaseModel):
     """Step 6.5: what PATCH /api/v1/runs/{id} can change: for now only whether the report is kept."""
 

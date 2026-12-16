@@ -30,6 +30,7 @@ RUNS_DIR = Path(__file__).parent / "data" / "runs"
 REPORT_NAME = "report.json"  # what the worker calls its report (REPORT_NAME in its review.py)
 EXPLORE_GOAL = "Look around the website and see what it offers"  # for a run without a goal (the dashboard's words)
 VISIT_TIMEOUT = 20 * 60  # seconds; a visit that takes longer is stopped and counts as failed
+PERSONAS_TIMEOUT = 5 * 60  # seconds; making a few personas should be quicker than this
 POLL_SECONDS = 2  # how long to wait before looking again when no run is queued
 
 log = logging.getLogger("uvicorn.error")  # uvicorn's own logger, so these lines show with its others
@@ -38,6 +39,34 @@ log = logging.getLogger("uvicorn.error")  # uvicorn's own logger, so these lines
 def visit_folder(run_id: str, number: int) -> Path:
     """Where the visit of a run's persona number `number` (counting from 1) keeps its files."""
     return RUNS_DIR / run_id / str(number)
+
+
+def make_personas(audience: str, count: int) -> list[dict]:
+    """Step 6.6: ask the agent worker to write `count` personas for `audience`, and return them as
+    the worker wrote them (each checked by the API's Persona model). Anything that goes wrong - the
+    worker is not set up, no model, it takes too long - becomes a RuntimeError with the reason, for
+    the API to send as 502."""
+    command = [str(WORKER_PYTHON), "personas.py", audience, "--count", str(count)]
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    try:
+        ended = subprocess.run(
+            command, cwd=WORKER_DIR, env=env, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=PERSONAS_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"The agent worker did not make personas in {PERSONAS_TIMEOUT} seconds") from None
+    except OSError as error:  # e.g. no worker at WORKER_DIR
+        raise RuntimeError(f"Could not start the agent worker: {error}") from error
+    if ended.returncode != 0:
+        # The worker prints a traceback when it fails; its last line says what went wrong, such as
+        # the model refusing the connection, without all the frames before it.
+        output = (ended.stderr.strip() or ended.stdout.strip()).splitlines()
+        reason = output[-1] if output else "no details"
+        raise RuntimeError(f"The agent worker could not make personas: {reason}")
+    try:
+        return json.loads(ended.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"The agent worker's answer was not personas: {error}") from error
 
 
 def visit(run: Run, number: int, persona: Persona) -> bool:

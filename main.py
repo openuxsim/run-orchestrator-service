@@ -15,8 +15,8 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
 
-from models import NewRun, Run, RunChange, RunWithVisits
-from runner import delete_visits, read_visits, start_runner
+from models import NewRun, Persona, PersonaRequest, Run, RunChange, RunWithVisits
+from runner import delete_visits, make_personas, read_visits, start_runner
 from store import delete_run, get_run, list_runs, save_run
 
 
@@ -37,6 +37,16 @@ def start_run(new_run: NewRun) -> Run:
     run = Run(**new_run.model_dump(), id=uuid.uuid4().hex, status="queued", created_at=datetime.now(UTC))
     save_run(run)
     return run
+
+
+@app.post("/api/v1/personas/generate")
+def generate_personas(request: PersonaRequest) -> list[Persona]:
+    """Step 6.6: personas for a run, written by the agent worker for this audience. 502 Bad Gateway
+    when the worker could not make them (not set up, no model, took too long)."""
+    try:
+        return [Persona.model_validate(persona) for persona in make_personas(request.audience, request.count)]
+    except (RuntimeError, ValueError) as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
 
 @app.get("/api/v1/runs")

@@ -32,6 +32,9 @@ to see and try the API.
   site), `audience` and 1 to 8 `personas`. Answers `202 Accepted` with the run, whose `status` is `queued`.
   It becomes `running` when its turn comes, then `done` if at least one persona's visit finished
   (whether or not they reached the goal), or `failed` if none did or the server stopped during the run.
+- `POST /api/v1/personas/generate`: send `audience` (who the website is for) and `count` (1 to 8). The
+  agent worker writes that many personas and they come back as a list. `502` if the worker could not
+  make them (not set up, no model, took too long), with the reason.
 - `GET /api/v1/runs`: every run, newest first. Add `?project_id=...` for one project's.
 - `GET /api/v1/runs/{id}`: one run with `visits`, one per persona in the same order: the agent worker's
   report for that visit, or `null` while it has not finished, or if it failed. `404` if no run has that id.
