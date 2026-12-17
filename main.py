@@ -9,11 +9,13 @@ Run it:  .venv/Scripts/uvicorn main:app --port 8000
 Try it:  http://127.0.0.1:8000/docs (FastAPI writes these pages from the code)
 """
 
+import os
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from models import (
     NewProject, NewRun, Persona, PersonaRequest, Project, Run, RunChange, RunWithVisits,
@@ -35,6 +37,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="OpenUXSim run orchestrator", lifespan=lifespan)
+
+# Step 6.9: the dashboard on Amplify calls this service from another origin. Comma-separated allowed
+# origins in ALLOWED_ORIGINS, or "*" when unset (local dev and the sslip.io dashboard).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.post("/api/v1/runs", status_code=202)
