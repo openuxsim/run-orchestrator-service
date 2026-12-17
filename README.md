@@ -10,7 +10,14 @@ the computer. For each persona it starts the agent worker, which must be set up 
 Each visit's files go in `data/runs/<run id>/<n>/`: the persona, the worker's `report.json` and
 screenshots, and `worker.log` with everything the worker printed.
 
-Runs are kept in a SQLite file, `data/runs.db`, made on first use. No Redis or Postgres is needed yet.
+Runs, projects and saved personas are kept in PostgreSQL (AWS RDS). Put the connection string in
+`run-orchestrator-service/.env`:
+
+```
+DATABASE_URL=postgresql://<user>:<password>@<endpoint>:5432/<database>
+```
+
+The tables are created the first time the server starts. Each visit's files still go on local disk.
 
 ## Run it
 
@@ -48,7 +55,13 @@ to see and try the API.
 A run also has `overall`, the personas' average overall score out of 10 (worked out when it ends; `null`
 before that, or if no persona reviewed the visit), and `report_saved`.
 
-A database made before `overall` and `report_saved` were added lacks their columns: delete `data/runs.db`.
+A database made before `overall` and `report_saved` were added lacks their columns: recreate the tables
+or add the columns.
+
+## API
+
+- `POST /api/v1/projects`, `GET /api/v1/projects`, `GET /api/v1/projects/{id}`: create and list projects.
+- `GET /api/v1/personas?project_id=...`, `POST /api/v1/personas`, `DELETE /api/v1/personas/{id}`: saved personas for a project.
 
 ## License
 

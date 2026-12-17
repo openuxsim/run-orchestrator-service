@@ -62,6 +62,37 @@ class PersonaRequest(BaseModel):
     count: int = Field(ge=1, le=MAX_PERSONAS)
 
 
+class NewProject(BaseModel):
+    """Step 6.8: what the dashboard sends to start a project."""
+
+    name: str = Field(min_length=1)
+    url: HttpUrl  # the website the personas visit
+    task: str | None = None  # what personas should do there; None: explore everything
+
+
+class Project(NewProject):
+    """Step 6.8: a project as it is kept and sent back."""
+
+    id: str
+    created_at: datetime
+
+
+class SavedPersonaInput(BaseModel):
+    """Step 6.8: what the dashboard sends to save a persona for a project. An `id` replaces that
+    saved copy (when edited); without one a new saved persona is made."""
+
+    id: str | None = None
+    project_id: str = Field(min_length=1)
+    persona: Persona
+
+
+class SavedPersona(SavedPersonaInput):
+    """Step 6.8: a persona saved for a project."""
+
+    id: str
+    saved_at: datetime
+
+
 class RunChange(BaseModel):
     """Step 6.5: what PATCH /api/v1/runs/{id} can change: for now only whether the report is kept."""
 

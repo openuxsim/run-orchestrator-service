@@ -15,14 +15,21 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
 
-from models import NewRun, Persona, PersonaRequest, Run, RunChange, RunWithVisits
+from models import (
+    NewProject, NewRun, Persona, PersonaRequest, Project, Run, RunChange, RunWithVisits,
+    SavedPersona, SavedPersonaInput,
+)
 from runner import delete_visits, make_personas, read_summary, read_visits, start_runner
-from store import delete_run, get_run, list_runs, save_run
+from store import (
+    delete_run, delete_saved_persona, get_project, get_run, init_db, list_projects, list_runs,
+    list_saved_personas, save_project, save_run, save_saved_persona,
+)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """What happens when the server starts (before the yield) and stops (after it)."""
+    init_db()  # Step 6.8: make the Postgres tables if they are not there yet
     start_runner()
     yield
 
@@ -91,3 +98,48 @@ def remove_run(run_id: str) -> None:
         raise HTTPException(status_code=409, detail="This run is going on now and cannot be stopped yet")
     delete_run(run_id)
     delete_visits(run_id)
+
+
+@app.post("/api/v1/projects", status_code=201)
+def start_project(new_project: NewProject) -> Project:
+    """Step 6.8: keep a new project (one website, what its personas do there)."""
+    project = Project(**new_project.model_dump(), id=uuid.uuid4().hex, created_at=datetime.now(UTC))
+    save_project(project)
+    return project
+
+
+@app.get("/api/v1/projects")
+def get_projects() -> list[Project]:
+    """Step 6.8: every project, newest first."""
+    return list_projects()
+
+
+@app.get("/api/v1/projects/{project_id}")
+def get_one_project(project_id: str) -> Project:
+    """Step 6.8: one project. 404 if no project has that id."""
+    project = get_project(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail=f'No project has the id "{project_id}"')
+    return project
+
+
+@app.get("/api/v1/personas")
+def get_saved_personas(project_id: str) -> list[SavedPersona]:
+    """Step 6.8: the personas saved for a project, most recently saved first."""
+    return list_saved_personas(project_id)
+
+
+@app.post("/api/v1/personas", status_code=201)
+def create_saved_persona(new_saved: SavedPersonaInput) -> SavedPersona:
+    """Step 6.8: save a persona for a project, or replace the saved copy with the given id."""
+    saved = SavedPersona(
+        **new_saved.model_dump(exclude={"id"}), id=new_saved.id or uuid.uuid4().hex, saved_at=datetime.now(UTC)
+    )
+    save_saved_persona(saved)
+    return saved
+
+
+@app.delete("/api/v1/personas/{persona_id}", status_code=204)
+def remove_saved_persona(persona_id: str) -> None:
+    """Step 6.8: stop keeping a saved persona."""
+    delete_saved_persona(persona_id)
